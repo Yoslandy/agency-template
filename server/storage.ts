@@ -1,12 +1,14 @@
 import { db } from "./db";
-import { users, products, contacts } from "@shared/schema";
-import type { User, InsertUser, Product, InsertProduct, Contact, InsertContact } from "@shared/schema";
+import { users, products, contacts, siteSettings } from "@shared/schema";
+import type { User, InsertUser, Product, InsertProduct, Contact, InsertContact, SiteSetting, InsertSiteSetting } from "@shared/schema";
 import { eq } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: number): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
+  getUsers(): Promise<User[]>;
   createUser(user: InsertUser): Promise<User>;
+  deleteUser(id: number): Promise<void>;
 
   getProducts(): Promise<Product[]>;
   getProduct(id: number): Promise<Product | undefined>;
@@ -16,6 +18,10 @@ export interface IStorage {
 
   getContacts(): Promise<Contact[]>;
   createContact(contact: InsertContact): Promise<Contact>;
+
+  getSettings(): Promise<SiteSetting[]>;
+  getSetting(key: string): Promise<SiteSetting | undefined>;
+  upsertSetting(setting: InsertSiteSetting): Promise<SiteSetting>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -27,9 +33,15 @@ export class DatabaseStorage implements IStorage {
     const [user] = await db.select().from(users).where(eq(users.username, username));
     return user;
   }
+  async getUsers(): Promise<User[]> {
+    return await db.select().from(users);
+  }
   async createUser(insertUser: InsertUser): Promise<User> {
     const [user] = await db.insert(users).values(insertUser).returning();
     return user;
+  }
+  async deleteUser(id: number): Promise<void> {
+    await db.delete(users).where(eq(users.id, id));
   }
 
   async getProducts(): Promise<Product[]> {
@@ -57,6 +69,23 @@ export class DatabaseStorage implements IStorage {
   async createContact(insertContact: InsertContact): Promise<Contact> {
     const [contact] = await db.insert(contacts).values(insertContact).returning();
     return contact;
+  }
+
+  async getSettings(): Promise<SiteSetting[]> {
+    return await db.select().from(siteSettings);
+  }
+  async getSetting(key: string): Promise<SiteSetting | undefined> {
+    const [setting] = await db.select().from(siteSettings).where(eq(siteSettings.key, key));
+    return setting;
+  }
+  async upsertSetting(setting: InsertSiteSetting): Promise<SiteSetting> {
+    const existing = await this.getSetting(setting.key);
+    if (existing) {
+      const [updated] = await db.update(siteSettings).set({ value: setting.value }).where(eq(siteSettings.key, setting.key)).returning();
+      return updated;
+    }
+    const [created] = await db.insert(siteSettings).values(setting).returning();
+    return created;
   }
 }
 

@@ -3,6 +3,9 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { HelmetProvider } from "react-helmet-async";
+import { ThemeProvider } from "@/components/theme/ThemeProvider";
+import { GoogleAnalytics } from "@/components/analytics/GoogleAnalytics";
 
 // Public Pages
 import Home from "@/pages/public/Home";
@@ -15,6 +18,8 @@ import Login from "@/pages/admin/Login";
 import Dashboard from "@/pages/admin/Dashboard";
 import Products from "@/pages/admin/Products";
 import Inquiries from "@/pages/admin/Inquiries";
+import Users from "@/pages/admin/Users";
+import Settings from "@/pages/admin/Settings";
 
 import NotFound from "@/pages/not-found";
 
@@ -34,6 +39,8 @@ function Router() {
       <Route path="/admin" component={Dashboard} />
       <Route path="/admin/products" component={Products} />
       <Route path="/admin/contacts" component={Inquiries} />
+      <Route path="/admin/users" component={Users} />
+      <Route path="/admin/settings" component={Settings} />
 
       {/* Fallback to 404 */}
       <Route component={NotFound} />
@@ -43,12 +50,17 @@ function Router() {
 
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <HelmetProvider>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider>
+            <GoogleAnalytics />
+            <Toaster />
+            <Router />
+          </TooltipProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </HelmetProvider>
   );
 }
 

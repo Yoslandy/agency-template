@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertProductSchema, insertContactSchema, products, users, contacts } from './schema';
+import { insertProductSchema, insertContactSchema, products, users, contacts, siteSettings } from './schema';
 
 export const errorSchemas = {
   validation: z.object({
@@ -43,6 +43,38 @@ export const api = {
       path: '/api/user' as const,
       responses: {
         200: z.custom<typeof users.$inferSelect>(),
+        401: errorSchemas.unauthorized,
+      }
+    }
+  },
+  users: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/users' as const,
+      responses: {
+        200: z.array(z.custom<typeof users.$inferSelect>()),
+        401: errorSchemas.unauthorized,
+      }
+    },
+    invite: {
+      method: 'POST' as const,
+      path: '/api/users/invite' as const,
+      input: z.object({
+        email: z.string().email(),
+        username: z.string().min(1),
+        role: z.enum(['admin', 'client', 'viewer']),
+      }),
+      responses: {
+        201: z.custom<typeof users.$inferSelect>(),
+        400: errorSchemas.validation,
+        401: errorSchemas.unauthorized,
+      }
+    },
+    delete: {
+      method: 'DELETE' as const,
+      path: '/api/users/:id' as const,
+      responses: {
+        204: z.void(),
         401: errorSchemas.unauthorized,
       }
     }
@@ -109,6 +141,28 @@ export const api = {
       path: '/api/contacts' as const,
       responses: {
         200: z.array(z.custom<typeof contacts.$inferSelect>()),
+        401: errorSchemas.unauthorized,
+      }
+    }
+  },
+  settings: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/settings' as const,
+      responses: {
+        200: z.array(z.custom<typeof siteSettings.$inferSelect>()),
+        401: errorSchemas.unauthorized,
+      }
+    },
+    upsert: {
+      method: 'PUT' as const,
+      path: '/api/settings' as const,
+      input: z.object({
+        key: z.string(),
+        value: z.string(),
+      }),
+      responses: {
+        200: z.custom<typeof siteSettings.$inferSelect>(),
         401: errorSchemas.unauthorized,
       }
     }

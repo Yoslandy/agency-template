@@ -28,6 +28,23 @@ async function comparePasswords(supplied: string, stored: string) {
   return crypto.timingSafeEqual(hashedBuf, suppliedBuf);
 }
 
+// ============================================
+// MIDDLEWARE HELPERS
+// To customize: Adjust role checks per client needs
+// ============================================
+function requireAuth(req: any, res: any, next: any) {
+  if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+  next();
+}
+
+function requireRole(...roles: string[]) {
+  return (req: any, res: any, next: any) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    if (!roles.includes((req.user as any).role)) return res.status(403).json({ message: "Forbidden" });
+    next();
+  };
+}
+
 const upload = multer({ dest: 'uploads/' });
 
 export async function registerRoutes(
@@ -71,6 +88,9 @@ export async function registerRoutes(
   }
   app.use('/uploads', express.static('uploads'));
 
+  // ============================================
+  // AUTH ROUTES
+  // ============================================
   app.post(api.auth.login.path, passport.authenticate('local'), (req, res) => {
     res.status(200).json(req.user);
   });
@@ -87,6 +107,54 @@ export async function registerRoutes(
     res.json(req.user);
   });
 
+  // ============================================
+  // USER MANAGEMENT ROUTES (Admin only)
+  // Admin can invite users by email and manage roles
+  // ============================================
+  app.get(api.users.list.path, requireRole('admin'), async (req, res) => {
+    const allUsers = await storage.getUsers();
+    const safeUsers = allUsers.map(u => ({ ...u, password: '' }));
+    res.json(safeUsers);
+  });
+
+  app.post(api.users.invite.path, requireRole('admin'), async (req, res) => {
+    try {
+      const input = api.users.invite.input.parse(req.body);
+      const existing = await storage.getUserByUsername(input.username);
+      if (existing) {
+        return res.status(400).json({ message: "Username already exists" });
+      }
+      const tempPassword = crypto.randomBytes(8).toString('hex');
+      const user = await storage.createUser({
+        username: input.username,
+        email: input.email,
+        password: await hashPassword(tempPassword),
+        role: input.role,
+      });
+      // In production, send an email with the temp password
+      // For now, return it so admin can share it
+      res.status(201).json({ ...user, tempPassword, password: '' });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join('.') });
+      } else {
+        res.status(500).json({ message: "Internal Error" });
+      }
+    }
+  });
+
+  app.delete(api.users.delete.path, requireRole('admin'), async (req, res) => {
+    const userId = Number(req.params.id);
+    if (userId === (req.user as any).id) {
+      return res.status(400).json({ message: "Cannot delete yourself" });
+    }
+    await storage.deleteUser(userId);
+    res.sendStatus(204);
+  });
+
+  // ============================================
+  // PRODUCT ROUTES
+  // ============================================
   app.get(api.products.list.path, async (req, res) => {
     res.json(await storage.getProducts());
   });
@@ -97,8 +165,7 @@ export async function registerRoutes(
     res.json(p);
   });
 
-  app.post(api.products.create.path, async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+  app.post(api.products.create.path, requireRole('admin'), async (req, res) => {
     try {
       const bodySchema = api.products.create.input.extend({
         price: z.coerce.number()
@@ -115,8 +182,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put(api.products.update.path, async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+  app.put(api.products.update.path, requireRole('admin'), async (req, res) => {
     try {
       const bodySchema = api.products.update.input.extend({
         price: z.coerce.number().optional()
@@ -133,16 +199,60 @@ export async function registerRoutes(
     }
   });
 
-  app.delete(api.products.delete.path, async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+  app.delete(api.products.delete.path, requireRole('admin'), async (req, res) => {
     await storage.deleteProduct(Number(req.params.id));
     res.sendStatus(204);
   });
 
+  // ============================================
+  // CONTACT ROUTES
+  // To customize: Add webhook URL for Zoho CRM or email service
+  // Set CONTACT_WEBHOOK_URL and/or CONTACT_EMAIL env variables
+  // ============================================
   app.post(api.contacts.create.path, async (req, res) => {
     try {
       const input = api.contacts.create.input.parse(req.body);
       const contact = await storage.createContact(input);
+
+      // Optional: Forward to webhook (Zoho CRM, Zapier, etc.)
+      const webhookUrl = process.env.CONTACT_WEBHOOK_URL;
+      if (webhookUrl) {
+        try {
+          await fetch(webhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(input),
+          });
+        } catch (e) {
+          console.error('Webhook delivery failed:', e);
+        }
+      }
+
+      // Optional: Send email notification
+      // Set CONTACT_EMAIL, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS env vars
+      const contactEmail = process.env.CONTACT_EMAIL;
+      if (contactEmail && process.env.SMTP_HOST) {
+        try {
+          const nodemailer = await import('nodemailer');
+          const transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port: Number(process.env.SMTP_PORT || 587),
+            auth: {
+              user: process.env.SMTP_USER,
+              pass: process.env.SMTP_PASS,
+            },
+          });
+          await transporter.sendMail({
+            from: process.env.SMTP_USER,
+            to: contactEmail,
+            subject: `New Contact: ${input.name}`,
+            text: `Name: ${input.name}\nEmail: ${input.email}\nPhone: ${input.phone || 'N/A'}\n\n${input.message}`,
+          });
+        } catch (e) {
+          console.error('Email notification failed:', e);
+        }
+      }
+
       res.status(201).json(contact);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -153,21 +263,42 @@ export async function registerRoutes(
     }
   });
 
-  app.get(api.contacts.list.path, async (req, res) => {
-    if (!req.isAuthenticated() || (req.user as any).role !== 'admin') {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
+  app.get(api.contacts.list.path, requireRole('admin'), async (req, res) => {
     res.json(await storage.getContacts());
   });
 
-  app.post(api.uploads.create.path, upload.single('file'), (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+  // ============================================
+  // SITE SETTINGS ROUTES (Admin only)
+  // Used for the admin settings/checklist page
+  // ============================================
+  app.get(api.settings.list.path, requireRole('admin'), async (req, res) => {
+    res.json(await storage.getSettings());
+  });
+
+  app.put(api.settings.upsert.path, requireRole('admin'), async (req, res) => {
+    try {
+      const input = api.settings.upsert.input.parse(req.body);
+      const setting = await storage.upsertSetting(input);
+      res.json(setting);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ message: err.errors[0].message });
+      } else {
+        res.status(500).json({ message: "Internal Error" });
+      }
+    }
+  });
+
+  // ============================================
+  // FILE UPLOAD ROUTE
+  // ============================================
+  app.post(api.uploads.create.path, requireAuth, upload.single('file'), (req, res) => {
     if (!req.file) return res.status(400).json({ message: "No file uploaded" });
     const url = `/uploads/${req.file.filename}`;
     res.status(201).json({ url });
   });
 
-  // Background seed
+  // Seed database on startup
   seedDatabase().catch(console.error);
 
   return httpServer;
@@ -176,9 +307,14 @@ export async function registerRoutes(
 async function seedDatabase() {
   const existAdmin = await storage.getUserByUsername('admin');
   if (!existAdmin) {
+    const scryptFn = util.promisify(crypto.scrypt);
+    const salt = crypto.randomBytes(16).toString("hex");
+    const buf = (await scryptFn('password123', salt, 64)) as Buffer;
+    const hashedPassword = `${buf.toString("hex")}.${salt}`;
     await storage.createUser({
       username: 'admin',
-      password: await hashPassword('password123'),
+      email: 'admin@agency.com',
+      password: hashedPassword,
       role: 'admin'
     });
     console.log("Seeded default admin user (admin/password123)");
@@ -187,26 +323,26 @@ async function seedDatabase() {
   const prods = await storage.getProducts();
   if (prods.length === 0) {
     await storage.createProduct({
-      name: "Standard Website",
-      description: "A fast, responsive marketing site.",
-      price: 150000, 
+      name: "{{SERVICE_NAME_1}}",
+      description: "{{SERVICE_DESCRIPTION_1}} - A fast, responsive marketing site built to convert.",
+      price: 150000,
       category: "Web Development",
       imageUrl: null
     });
     await storage.createProduct({
-      name: "E-Commerce Platform",
-      description: "Full-featured online store with inventory management.",
+      name: "{{SERVICE_NAME_2}}",
+      description: "{{SERVICE_DESCRIPTION_2}} - Full-featured platform with custom integrations.",
       price: 350000,
       category: "Web Development",
       imageUrl: null
     });
     await storage.createProduct({
-      name: "SEO Optimization",
-      description: "Improve your search rankings and drive traffic.",
+      name: "{{SERVICE_NAME_3}}",
+      description: "{{SERVICE_DESCRIPTION_3}} - Improve your search rankings and drive organic traffic.",
       price: 50000,
       category: "Marketing",
       imageUrl: null
     });
-    console.log("Seeded default products.");
+    console.log("Seeded placeholder products.");
   }
 }

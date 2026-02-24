@@ -1,54 +1,91 @@
 # Professional Agency Template
 
 ## Overview
-A modern, full-stack agency template built with React (Vite), Express, and PostgreSQL. Features a professional public website and a secure admin dashboard for content management.
+A production-ready, reusable agency template built with React (Vite), Express, and PostgreSQL. Designed to be quickly customized for any client by replacing placeholder values and configuring environment variables.
 
 ## Key Features
 
-### Public Website
-- **Home Page** (`/`): Hero section, featured services, testimonials, and call-to-action
+### Public Website (with i18n - EN/ES)
+- **Home Page** (`/`): Hero section, value props, CTAs - all translatable
 - **Services** (`/services`): Dynamic product/service listings from database
 - **About** (`/about`): Company information and team details
-- **Contact** (`/contact`): Contact form that saves inquiries to database
+- **Contact** (`/contact`): Contact form with name, email, phone, message - supports webhook/email notifications
 
 ### Admin Dashboard
 - **Authentication**: Session-based login (username/password)
-- **No Public Signup**: Only admin can create accounts (as requested)
-- **User Roles**: Admin role system implemented
-- **Product Management** (`/admin/products`): Full CRUD operations for services/products
-- **Image Upload**: Direct file upload capability for product images
+- **No Public Signup**: Only admin can create/invite accounts
+- **User Roles**: admin, client, viewer - with route protection
+- **Product Management** (`/admin/products`): Full CRUD operations
+- **Image Upload**: Direct file upload for product images
 - **Inquiries** (`/admin/contacts`): View all contact form submissions
+- **User Management** (`/admin/users`): Invite users by email, assign roles, remove users
+- **Settings** (`/admin/settings`): Configuration checklist (SEO, analytics, email, webhook, branding)
 - **Dashboard** (`/admin`): Overview with statistics
+
+### Infrastructure Features
+1. **SEO System**: Reusable `<SEOHead>` component with metadata, OpenGraph, Twitter cards
+2. **Google Analytics**: Conditional GA loading via `VITE_GA_ID` env variable
+3. **Multi-language (i18n)**: English/Spanish with `<LanguageSwitcher>` dropdown, auto-detection
+4. **User Roles**: admin/client/viewer with `requireRole()` middleware
+5. **Contact Webhooks**: Forward form submissions to Zoho CRM, Zapier, etc. via `CONTACT_WEBHOOK_URL`
+6. **Email Notifications**: SMTP-based email on form submission (optional)
+7. **Theme System**: Light/dark mode toggle with `<ThemeProvider>` and CSS variables
+8. **Admin Checklist**: Settings page showing configuration status
 
 ## Tech Stack
 - **Frontend**: React 18, Vite, TailwindCSS, Shadcn UI, Framer Motion
 - **Backend**: Express.js, Node.js, TypeScript
 - **Database**: PostgreSQL (via Drizzle ORM)
 - **Auth**: Passport.js with local strategy (session-based)
+- **i18n**: i18next + react-i18next + browser language detection
+- **SEO**: react-helmet-async
 - **File Upload**: Multer
 
 ## Default Login Credentials
 - **Username**: `admin`
 - **Password**: `password123`
 
-⚠️ **Change this password immediately in production!**
-
 ## Project Structure
 ```
-├── client/                 # Frontend React application
+├── client/
 │   ├── src/
-│   │   ├── pages/         # Route pages (public & admin)
-│   │   ├── components/    # Reusable UI components
-│   │   └── hooks/         # Custom React hooks
-├── server/                # Backend Express server
-│   ├── routes.ts         # API endpoints
-│   ├── storage.ts        # Database operations
-│   └── db.ts             # Database connection
-├── shared/               # Shared types & schemas
-│   ├── schema.ts         # Database schema & types
-│   └── routes.ts         # API contract definitions
-└── uploads/              # Uploaded files directory
+│   │   ├── pages/
+│   │   │   ├── public/           # Home, Services, About, Contact
+│   │   │   └── admin/            # Dashboard, Products, Inquiries, Users, Settings
+│   │   ├── components/
+│   │   │   ├── layout/           # PublicLayout
+│   │   │   ├── admin/            # AdminLayout
+│   │   │   ├── seo/              # SEOHead component
+│   │   │   ├── analytics/        # GoogleAnalytics component
+│   │   │   ├── i18n/             # LanguageSwitcher component
+│   │   │   ├── theme/            # ThemeProvider, ThemeToggle
+│   │   │   └── ui/              # Shadcn UI components
+│   │   ├── hooks/                # use-auth, use-contacts, use-products, use-users, use-settings, use-upload
+│   │   └── lib/                  # queryClient, i18n config
+├── server/
+│   ├── routes.ts                 # API endpoints with role middleware
+│   ├── storage.ts                # Database operations (IStorage interface)
+│   └── db.ts                     # Database connection
+├── shared/
+│   ├── schema.ts                 # Database schema (users, products, contacts, siteSettings)
+│   └── routes.ts                 # API contract definitions
+└── uploads/                      # Uploaded files directory
 ```
+
+## Environment Variables
+
+### Required
+- `SESSION_SECRET` - Session encryption key
+- `DATABASE_URL` - PostgreSQL connection string
+
+### Optional (Features)
+- `VITE_GA_ID` - Google Analytics measurement ID (e.g., G-XXXXXXXXXX)
+- `CONTACT_WEBHOOK_URL` - Webhook URL for contact form (Zoho CRM, Zapier, etc.)
+- `CONTACT_EMAIL` - Email to receive contact notifications
+- `SMTP_HOST` - SMTP server host
+- `SMTP_PORT` - SMTP server port (default: 587)
+- `SMTP_USER` - SMTP username
+- `SMTP_PASS` - SMTP password
 
 ## API Endpoints
 
@@ -56,6 +93,11 @@ A modern, full-stack agency template built with React (Vite), Express, and Postg
 - `POST /api/login` - Login with username/password
 - `POST /api/logout` - Logout current user
 - `GET /api/user` - Get current user session
+
+### Users (Admin only)
+- `GET /api/users` - List all users
+- `POST /api/users/invite` - Invite user by email with role
+- `DELETE /api/users/:id` - Remove user
 
 ### Products
 - `GET /api/products` - List all products (public)
@@ -65,60 +107,49 @@ A modern, full-stack agency template built with React (Vite), Express, and Postg
 - `DELETE /api/products/:id` - Delete product (admin only)
 
 ### Contacts
-- `POST /api/contacts` - Submit contact form (public)
+- `POST /api/contacts` - Submit contact form (public, triggers webhook/email)
 - `GET /api/contacts` - List all inquiries (admin only)
 
+### Settings (Admin only)
+- `GET /api/settings` - List all settings
+- `PUT /api/settings` - Upsert a setting
+
 ### Uploads
-- `POST /api/uploads` - Upload image file (admin only)
+- `POST /api/uploads` - Upload image file (authenticated)
 
 ## Database Schema
 
 ### Users
 - `id`: Serial primary key
 - `username`: Unique text
-- `password`: Hashed password
-- `role`: User role (admin/user)
+- `email`: Optional email
+- `password`: Hashed password (scrypt)
+- `role`: 'admin' | 'client' | 'viewer'
 
 ### Products
-- `id`: Serial primary key
-- `name`: Product name
-- `description`: Product description
-- `price`: Price in cents (integer)
-- `imageUrl`: Optional image URL
-- `category`: Product category
-- `createdAt`: Timestamp
+- `id`, `name`, `description`, `price` (cents), `imageUrl`, `category`, `createdAt`
 
 ### Contacts
-- `id`: Serial primary key
-- `name`: Contact name
-- `email`: Contact email
-- `message`: Message content
-- `createdAt`: Timestamp
+- `id`, `name`, `email`, `phone` (optional), `message`, `createdAt`
 
-## Design Features
-- **Modern SaaS UI**: Clean, professional design with subtle animations
-- **Fully Responsive**: Mobile-first approach, works on all screen sizes
-- **Dark Mode Ready**: Theme system configured (can be enabled)
-- **Glassmorphism Effects**: Modern UI with backdrop blur effects
-- **Smooth Animations**: Framer Motion for page transitions and interactions
+### Site Settings
+- `id`, `key` (unique), `value`
 
-## Security Notes
-1. **No Public Signup**: Public registration is disabled by design
-2. **Session-based Auth**: Secure cookie-based sessions
-3. **Password Hashing**: Using Node's scrypt for secure password storage
-4. **Role-based Access**: Admin-only endpoints protected
-5. **Session Secret**: Stored in SESSION_SECRET environment variable
-
-## Development Commands
-- `npm run dev` - Start development server
-- `npm run db:push` - Push schema changes to database
-- `npm run build` - Build for production
+## How to Customize for a New Client
+1. Replace brand name "Lumina" in PublicLayout.tsx and AdminLayout.tsx
+2. Update translations in `client/src/lib/i18n.ts`
+3. Update SEO defaults in `client/src/components/seo/SEOHead.tsx`
+4. Set environment variables for analytics, email, and webhooks
+5. Update CSS color variables in `client/src/index.css`
+6. Replace team photo URL in About.tsx
+7. Update contact info in Contact.tsx
 
 ## Recent Changes
-- **2026-02-24**: Initial template created with full authentication and CRUD features
+- **2026-02-24**: Added 8 infrastructure features: SEO, GA, i18n, user roles, contact webhook/email, theme system, admin settings, user management
 
 ## Notes
 - Prices stored in cents (divide by 100 for display)
-- Image uploads stored in `/uploads` directory and served statically
-- Session secret defaults to a placeholder - set SESSION_SECRET in production
-- Seeded with 3 example products on first run
+- Image uploads stored in `/uploads` directory
+- Session secret defaults to placeholder - set SESSION_SECRET in production
+- Seeded with 3 example products and admin user on first run
+- Public signup disabled by design - admin invites users
