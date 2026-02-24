@@ -1,7 +1,7 @@
 import { db } from "./db";
-import { users, products, contacts, siteSettings } from "@shared/schema";
-import type { User, InsertUser, Product, InsertProduct, Contact, InsertContact, SiteSetting, InsertSiteSetting } from "@shared/schema";
-import { eq } from "drizzle-orm";
+import { users, products, contacts, siteSettings, passwordResetTokens } from "@shared/schema";
+import type { User, InsertUser, Product, InsertProduct, Contact, InsertContact, SiteSetting, InsertSiteSetting, PasswordResetToken } from "@shared/schema";
+import { eq, and, gt } from "drizzle-orm";
 
 export interface IStorage {
   getUser(id: number): Promise<User | undefined>;
@@ -19,9 +19,16 @@ export interface IStorage {
   getContacts(): Promise<Contact[]>;
   createContact(contact: InsertContact): Promise<Contact>;
 
+  getUserByEmail(email: string): Promise<User | undefined>;
+  updateUserPassword(id: number, hashedPassword: string): Promise<void>;
+
   getSettings(): Promise<SiteSetting[]>;
   getSetting(key: string): Promise<SiteSetting | undefined>;
   upsertSetting(setting: InsertSiteSetting): Promise<SiteSetting>;
+
+  createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken>;
+  getValidResetToken(token: string): Promise<PasswordResetToken | undefined>;
+  markTokenUsed(id: number): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -42,6 +49,13 @@ export class DatabaseStorage implements IStorage {
   }
   async deleteUser(id: number): Promise<void> {
     await db.delete(users).where(eq(users.id, id));
+  }
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    return user;
+  }
+  async updateUserPassword(id: number, hashedPassword: string): Promise<void> {
+    await db.update(users).set({ password: hashedPassword }).where(eq(users.id, id));
   }
 
   async getProducts(): Promise<Product[]> {
@@ -86,6 +100,23 @@ export class DatabaseStorage implements IStorage {
     }
     const [created] = await db.insert(siteSettings).values(setting).returning();
     return created;
+  }
+  async createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken> {
+    const [created] = await db.insert(passwordResetTokens).values({ userId, token, expiresAt, used: 0 }).returning();
+    return created;
+  }
+  async getValidResetToken(token: string): Promise<PasswordResetToken | undefined> {
+    const [found] = await db.select().from(passwordResetTokens).where(
+      and(
+        eq(passwordResetTokens.token, token),
+        eq(passwordResetTokens.used, 0),
+        gt(passwordResetTokens.expiresAt, new Date())
+      )
+    );
+    return found;
+  }
+  async markTokenUsed(id: number): Promise<void> {
+    await db.update(passwordResetTokens).set({ used: 1 }).where(eq(passwordResetTokens.id, id));
   }
 }
 

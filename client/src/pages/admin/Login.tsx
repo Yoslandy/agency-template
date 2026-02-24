@@ -78,11 +78,17 @@ export default function Login() {
                 type="submit" 
                 className="w-full h-12 rounded-xl text-lg font-semibold shadow-lg shadow-primary/20"
                 disabled={loginMutation.isPending}
+                data-testid="button-login-submit"
               >
                 {loginMutation.isPending ? "Signing in..." : "Sign In"}
               </Button>
             </form>
           </Form>
+          <div className="mt-6 text-center">
+            <Link href="/admin/forgot-password" className="text-sm text-primary hover:underline" data-testid="link-forgot-password">
+              Forgot your password?
+            </Link>
+          </div>
         </div>
       </motion.div>
     </div>

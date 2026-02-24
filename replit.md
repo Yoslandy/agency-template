@@ -110,6 +110,10 @@ A production-ready, reusable agency template built with React (Vite), Express, a
 - `POST /api/contacts` - Submit contact form (public, triggers webhook/email)
 - `GET /api/contacts` - List all inquiries (admin only)
 
+### Password Reset
+- `POST /api/forgot-password` - Request password reset (sends email or returns token if SMTP not configured)
+- `POST /api/reset-password` - Reset password with token
+
 ### Settings (Admin only)
 - `GET /api/settings` - List all settings
 - `PUT /api/settings` - Upsert a setting
@@ -135,6 +139,9 @@ A production-ready, reusable agency template built with React (Vite), Express, a
 ### Site Settings
 - `id`, `key` (unique), `value`
 
+### Password Reset Tokens
+- `id`, `userId`, `token` (unique), `expiresAt`, `used`
+
 ## How to Customize for a New Client
 1. Replace brand name "Lumina" in PublicLayout.tsx and AdminLayout.tsx
 2. Update translations in `client/src/lib/i18n.ts`
@@ -145,6 +152,7 @@ A production-ready, reusable agency template built with React (Vite), Express, a
 7. Update contact info in Contact.tsx
 
 ## Recent Changes
+- **2026-02-24**: Added forgot password flow (request reset via email, set new password) and fixed invite emails to send credentials via SMTP
 - **2026-02-24**: Added 8 infrastructure features: SEO, GA, i18n, user roles, contact webhook/email, theme system, admin settings, user management
 
 ## Notes

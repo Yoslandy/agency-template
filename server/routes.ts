@@ -1,6 +1,9 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { db } from "./db";
+import { users } from "@shared/schema";
+import { eq } from "drizzle-orm";
 import { api } from "@shared/routes";
 import { z } from "zod";
 import session from "express-session";
@@ -46,6 +49,36 @@ function requireRole(...roles: string[]) {
 }
 
 const upload = multer({ dest: 'uploads/' });
+
+async function sendEmail(to: string, subject: string, text: string, html?: string) {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    console.log(`[Email] SMTP not configured. Would send to ${to}: ${subject}`);
+    return false;
+  }
+  try {
+    const nodemailer = await import('nodemailer');
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT || 587),
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS,
+      },
+    });
+    await transporter.sendMail({
+      from: process.env.SMTP_USER,
+      to,
+      subject,
+      text,
+      html,
+    });
+    console.log(`[Email] Sent to ${to}: ${subject}`);
+    return true;
+  } catch (e) {
+    console.error('[Email] Failed to send:', e);
+    return false;
+  }
+}
 
 export async function registerRoutes(
   httpServer: Server,
@@ -131,9 +164,15 @@ export async function registerRoutes(
         password: await hashPassword(tempPassword),
         role: input.role,
       });
-      // In production, send an email with the temp password
-      // For now, return it so admin can share it
-      res.status(201).json({ ...user, tempPassword, password: '' });
+
+      const emailSent = await sendEmail(
+        input.email,
+        'You have been invited to the admin panel',
+        `Hello ${input.username},\n\nYou have been invited to join the admin panel.\n\nYour login credentials:\nUsername: ${input.username}\nTemporary Password: ${tempPassword}\n\nPlease log in and change your password.\n\nBest regards,\nThe Team`,
+        `<h2>Welcome, ${input.username}!</h2><p>You have been invited to join the admin panel.</p><p><strong>Username:</strong> ${input.username}<br/><strong>Temporary Password:</strong> ${tempPassword}</p><p>Please log in and change your password as soon as possible.</p>`
+      );
+
+      res.status(201).json({ ...user, tempPassword, emailSent, password: '' });
     } catch (err) {
       if (err instanceof z.ZodError) {
         res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join('.') });
@@ -228,29 +267,13 @@ export async function registerRoutes(
         }
       }
 
-      // Optional: Send email notification
-      // Set CONTACT_EMAIL, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS env vars
       const contactEmail = process.env.CONTACT_EMAIL;
-      if (contactEmail && process.env.SMTP_HOST) {
-        try {
-          const nodemailer = await import('nodemailer');
-          const transporter = nodemailer.createTransport({
-            host: process.env.SMTP_HOST,
-            port: Number(process.env.SMTP_PORT || 587),
-            auth: {
-              user: process.env.SMTP_USER,
-              pass: process.env.SMTP_PASS,
-            },
-          });
-          await transporter.sendMail({
-            from: process.env.SMTP_USER,
-            to: contactEmail,
-            subject: `New Contact: ${input.name}`,
-            text: `Name: ${input.name}\nEmail: ${input.email}\nPhone: ${input.phone || 'N/A'}\n\n${input.message}`,
-          });
-        } catch (e) {
-          console.error('Email notification failed:', e);
-        }
+      if (contactEmail) {
+        await sendEmail(
+          contactEmail,
+          `New Contact: ${input.name}`,
+          `Name: ${input.name}\nEmail: ${input.email}\nPhone: ${input.phone || 'N/A'}\n\n${input.message}`
+        );
       }
 
       res.status(201).json(contact);
@@ -290,6 +313,61 @@ export async function registerRoutes(
   });
 
   // ============================================
+  // FORGOT PASSWORD / RESET PASSWORD ROUTES
+  // ============================================
+  app.post(api.forgotPassword.path, async (req, res) => {
+    try {
+      const { email } = api.forgotPassword.input.parse(req.body);
+      const user = await storage.getUserByEmail(email);
+      if (!user) {
+        return res.json({ message: "If an account with that email exists, a reset link has been sent." });
+      }
+      const token = crypto.randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+      await storage.createPasswordResetToken(user.id, token, expiresAt);
+
+      const resetUrl = `${req.protocol}://${req.get('host')}/admin/reset-password?token=${token}`;
+      const emailSent = await sendEmail(
+        email,
+        'Password Reset Request',
+        `Hello ${user.username},\n\nYou requested a password reset. Click the link below to set a new password:\n\n${resetUrl}\n\nThis link expires in 1 hour.\n\nIf you didn't request this, please ignore this email.`,
+        `<h2>Password Reset</h2><p>Hello ${user.username},</p><p>You requested a password reset. Click the link below to set a new password:</p><p><a href="${resetUrl}" style="background:#6366f1;color:white;padding:12px 24px;border-radius:8px;text-decoration:none;display:inline-block">Reset Password</a></p><p>This link expires in 1 hour.</p><p>If you didn't request this, please ignore this email.</p>`
+      );
+
+      if (!emailSent) {
+        return res.json({ message: "If an account with that email exists, a reset link has been sent.", token });
+      }
+      res.json({ message: "If an account with that email exists, a reset link has been sent." });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ message: err.errors[0].message });
+      } else {
+        res.status(500).json({ message: "Internal Error" });
+      }
+    }
+  });
+
+  app.post(api.resetPassword.path, async (req, res) => {
+    try {
+      const { token, password } = api.resetPassword.input.parse(req.body);
+      const resetToken = await storage.getValidResetToken(token);
+      if (!resetToken) {
+        return res.status(400).json({ message: "Invalid or expired reset token" });
+      }
+      const hashedPassword = await hashPassword(password);
+      await storage.updateUserPassword(resetToken.userId, hashedPassword);
+      await storage.markTokenUsed(resetToken.id);
+      res.json({ message: "Password has been reset successfully" });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        res.status(400).json({ message: err.errors[0].message });
+      } else {
+        res.status(500).json({ message: "Internal Error" });
+      }
+    }
+  });
+
+  // ============================================
   // FILE UPLOAD ROUTE
   // ============================================
   app.post(api.uploads.create.path, requireAuth, upload.single('file'), (req, res) => {
@@ -318,6 +396,9 @@ async function seedDatabase() {
       role: 'admin'
     });
     console.log("Seeded default admin user (admin/password123)");
+  } else if (!existAdmin.email) {
+    await db.update(users).set({ email: 'admin@agency.com' }).where(eq(users.id, existAdmin.id));
+    console.log("Updated admin user with default email");
   }
 
   const prods = await storage.getProducts();

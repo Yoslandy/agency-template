@@ -34,9 +34,12 @@ export function useInviteUser() {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: [api.users.list.path] });
+      const emailNote = data.emailSent
+        ? "An invitation email has been sent."
+        : "SMTP not configured — share credentials manually.";
       toast({ 
         title: "User Invited", 
-        description: `Temporary password: ${data.tempPassword}` 
+        description: `Temporary password: ${data.tempPassword}. ${emailNote}` 
       });
     },
     onError: (error: Error) => {

@@ -15,6 +15,8 @@ import Contact from "@/pages/public/Contact";
 
 // Admin Pages
 import Login from "@/pages/admin/Login";
+import ForgotPassword from "@/pages/admin/ForgotPassword";
+import ResetPassword from "@/pages/admin/ResetPassword";
 import Dashboard from "@/pages/admin/Dashboard";
 import Products from "@/pages/admin/Products";
 import Inquiries from "@/pages/admin/Inquiries";
@@ -32,8 +34,10 @@ function Router() {
       <Route path="/about" component={About} />
       <Route path="/contact" component={Contact} />
 
-      {/* Admin Auth Route */}
+      {/* Admin Auth Routes */}
       <Route path="/admin/login" component={Login} />
+      <Route path="/admin/forgot-password" component={ForgotPassword} />
+      <Route path="/admin/reset-password" component={ResetPassword} />
 
       {/* Protected Admin Routes */}
       <Route path="/admin" component={Dashboard} />

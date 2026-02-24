@@ -167,6 +167,29 @@ export const api = {
       }
     }
   },
+  forgotPassword: {
+    method: 'POST' as const,
+    path: '/api/forgot-password' as const,
+    input: z.object({
+      email: z.string().email(),
+    }),
+    responses: {
+      200: z.object({ message: z.string() }),
+      400: z.object({ message: z.string() }),
+    }
+  },
+  resetPassword: {
+    method: 'POST' as const,
+    path: '/api/reset-password' as const,
+    input: z.object({
+      token: z.string(),
+      password: z.string().min(6),
+    }),
+    responses: {
+      200: z.object({ message: z.string() }),
+      400: z.object({ message: z.string() }),
+    }
+  },
   uploads: {
     create: {
       method: 'POST' as const,
